@@ -1,7 +1,8 @@
+from container import Container
 from doubly_linked_list import DoublyLinkedList
 
 
-class Queue:
+class Queue(Container):
     """Структура данных Очередь"""
 
     def __init__(self):

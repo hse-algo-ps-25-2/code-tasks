@@ -1,8 +1,9 @@
 from constants import Exceptions
+from container import Container
 from linked_list import LinkedList
 
 
-class Stack:
+class Stack(Container):
     """Стек на готовом односвязном списке.
 
     Элементы хранятся в объекте LinkedList. Вершина стека — голова списка.
