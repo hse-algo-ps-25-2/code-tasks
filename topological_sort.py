@@ -1,44 +1,22 @@
 from directed_cycle_error import DirectedCycleError
+from graph_traversal import traverse_graph
 from graph_validation import validate_graph
 from stack import Stack
 from vertex_state import VertexState
 
 
-def visit_depth_first(
-    graph: list[list[int]],
-    vertex_states: list[VertexState],
-    result: list[int],
-    start: int,
-):
+def check_for_cycle(
+    source_vertex: int, target_vertex: int, target_state: VertexState
+) -> None:
+    """Проверяет на наличие цикла в графе.
+
+    :param source_vertex: начало дуги
+    :param target_vertex: конец дуги
+    :param target_state: состояние конца дуги
+    :raises DirectedCycleError: дуга ведёт к открытой вершине
     """
-    Обходит компонент связности в глубину
-
-    graph — список списков. Вершины — индексы 0, 1, ..., n - 1.
-    vertex_states - состояния вершин графа
-    result - формируемый порядок обхода
-    start - вершина, с которой начинается обход
-    """
-    vertex_states[start] = VertexState.OPEN
-    vertex_to_process = Stack()
-    vertex_to_process.push((start, 0))
-
-    while not vertex_to_process.is_empty():
-        vertex, child_num = vertex_to_process.pop()
-
-        if child_num == len(graph[vertex]):
-            vertex_states[vertex] = VertexState.PROCESSED
-            result.append(vertex)
-            continue
-
-        vertex_to_process.push((vertex, child_num + 1))
-
-        child_vertex = graph[vertex][child_num]
-        if vertex_states[child_vertex] == VertexState.OPEN:
-            raise DirectedCycleError()
-
-        if vertex_states[child_vertex] == VertexState.UNOPENED:
-            vertex_states[child_vertex] = VertexState.OPEN
-            vertex_to_process.push((child_vertex, 0))
+    if target_state == VertexState.OPEN:
+        raise DirectedCycleError()
 
 
 def topological_sort(graph: list[list[int]]) -> list[int]:
@@ -54,11 +32,13 @@ def topological_sort(graph: list[list[int]]) -> list[int]:
     :return: номера вершин в топологическом порядке
     """
     validate_graph(graph)
-    vertex_states = [VertexState.UNOPENED for _ in range(len(graph))]
-    reversed_order = []
-
-    for vertex in range(len(graph)):
-        if vertex_states[vertex] == VertexState.UNOPENED:
-            visit_depth_first(graph, vertex_states, reversed_order, vertex)
+    reversed_order: list[int] = []
+    traverse_graph(
+        graph,
+        start_vertices=range(len(graph)),
+        open_vertex_container=Stack(),
+        on_vertex_opening=check_for_cycle,
+        on_vertex_processed=reversed_order.append,
+    )
 
     return reversed_order[::-1]

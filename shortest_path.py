@@ -1,5 +1,6 @@
 from queue import Queue
 
+from graph_traversal import traverse_graph
 from graph_validation import ErrorMessages, validate_graph, validate_vertex
 from unreachable_vertex_error import UnreachableVertexError
 from vertex_state import VertexState
@@ -35,27 +36,20 @@ def shortest_path(graph: list[list[int]], start: int, goal: int) -> list[int]:
     """
     _validate_graph(graph, start, goal)
     vertex_count = len(graph)
-
-    queue = Queue()
-    queue.enqueue(start)
-
     parent: list[int | None] = [None] * vertex_count
-    vertex_states = [VertexState.UNOPENED] * vertex_count
-    vertex_states[start] = VertexState.OPEN
 
-    while not queue.is_empty():
-        vertex = queue.dequeue()
+    def record_parent(
+        vertex: int, sibling_vertex: int, sibling_vertex_state: VertexState
+    ) -> None:
+        if sibling_vertex_state == VertexState.UNOPENED:
+            parent[sibling_vertex] = vertex
 
-        if vertex == goal:
-            break
-
-        for sibling_vertex in graph[vertex]:
-            if vertex_states[sibling_vertex] == VertexState.UNOPENED:
-                vertex_states[sibling_vertex] = VertexState.OPEN
-                parent[sibling_vertex] = vertex
-                queue.enqueue(sibling_vertex)
-
-        vertex_states[vertex] = VertexState.PROCESSED
+    vertex_states = traverse_graph(
+        graph,
+        start_vertices=(start,),
+        open_vertex_container=Queue(),
+        on_vertex_opening=record_parent,
+    )
 
     if vertex_states[goal] == VertexState.UNOPENED:
         raise UnreachableVertexError()
