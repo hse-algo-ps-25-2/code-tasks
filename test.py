@@ -17,6 +17,7 @@ from errors import (
     ScheduleItemError,
     TaskArgumentError,
 )
+from generator import generate_johnson_task
 from schedule_item import ScheduleItem
 from staged_task import StagedTask
 from task import Task
@@ -603,6 +604,103 @@ class TestScheduleItem(unittest.TestCase):
         item = ScheduleItem(None, start, duration)
         str_item = SCHEDULE_ITEM_DOWNTIME_STR_TEMPL.format(start, start + duration)
         self.assertEqual(str_item, str(item))
+
+
+GENERATOR_PARAMS = [
+    (2, 1, 2, 1),
+    (4, 2, 3, 2),
+    (4, 2, 3, 3),
+    (5, 1, 3, 1),
+    (7, 1, 9, 3),
+    (7, 1, 9, 6),
+    (10, 5, 6, 4),
+    (10, 1, 20, 9),
+]
+
+
+class TestGenerator(unittest.TestCase):
+    def test_return_length(self):
+        """Генератор возвращает корректное количество задач"""
+        tasks = generate_johnson_task(4, 2, 3, 2, seed=1)
+        self.assertEqual(len(tasks), 4)
+
+    def test_same_seed(self):
+        """Генератор с сидом возвращает один и тот же результат для разных прогонов"""
+        tasks = generate_johnson_task(4, 2, 3, 2, seed=1)
+        tasks2 = generate_johnson_task(4, 2, 3, 2, seed=1)
+        self.assertEqual(tasks, tasks2)
+
+    def test_raise_error_wrong_quantity(self):
+        """Генератор выбрасывает исключение при неверном количестве задач"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(0, 2, 3, 2, seed=1)
+
+    def test_raise_error_wrong_downtimes_quantity(self):
+        """Генератор выбрасывает исключение при неверном количестве задач с простоем"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 2, 3, 4, seed=1)
+
+    def test_raise_error_wrong_downtimes_quantity_zero(self):
+        """Генератор выбрасывает исключение при нулевом количестве задач с простоем"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 2, 3, 0, seed=1)
+
+    def test_raise_error_wrong_lower_bound(self):
+        """Генератор выбрасывает исключение при неверной нижней границе"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 0, 3, 2, seed=1)
+
+    def test_raise_error_wrong_upper_bound(self):
+        """Генератор выбрасывает исключение при неверной верхней границе"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 3, 2, 2, seed=1)
+
+    def test_raise_error_wrong_upper_bound_equal_lower(self):
+        """Генератор выбрасывает исключение при верхней границе равной нижней"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 3, 3, 2, seed=1)
+
+    def test_raise_error_downtimes_quantity_greater_than_tasks(self):
+        """Генератор выбрасывает исключение, если задач с простоем больше, чем задач"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 2, 3, 6, seed=1)
+
+    def test_raise_error_negative_downtimes_quantity(self):
+        """Генератор выбрасывает исключение при отрицательном количестве
+        простоев"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(4, 2, 3, -1, seed=1)
+
+    def test_raise_error_negative_quantity(self):
+        """Генератор выбрасывает исключение при отрицательном количестве
+        задач"""
+        with self.assertRaises(ValueError):
+            generate_johnson_task(-1, 2, 3, 1, seed=1)
+
+    @staticmethod
+    def count_inner_downtimes(tasks):
+        """Возвращает количество простоев второго исполнителя в
+        расписании не учитывая простой в начале"""
+        schedule = ConveyorSchedule(tasks).get_schedule_for_executor(1)
+        downtimes = []
+
+        for task in schedule:
+            if task.is_downtime:
+                downtimes.append(task)
+
+        if schedule[0].is_downtime:
+            downtimes = downtimes[1:]
+
+        return len(downtimes)
+
+    def test_downtimes_quantity(self):
+        """Расписание для сгенерированных задач содержит
+        запрошенное количество простоев"""
+        for params in GENERATOR_PARAMS:
+            with self.subTest(params):
+                downtimes = params[3]
+                tasks = generate_johnson_task(*params, seed=1)
+                self.assertEqual(self.count_inner_downtimes(tasks), downtimes)
 
 
 if __name__ == "__main__":
