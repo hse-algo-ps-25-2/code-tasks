@@ -4,6 +4,7 @@ from errors import (
     ErrorMessages,
     ErrorTemplates,
 )
+from schedule_item import ScheduleItem
 from staged_task import StagedTask
 
 
@@ -55,13 +56,40 @@ class ConveyorSchedule(AbstractSchedule):
     def __fill_schedule(self, tasks: list[StagedTask]) -> None:
         """Процедура составляет расписание из элементов ScheduleItem для каждого
         исполнителя, согласно алгоритму Джонсона."""
-        pass
+        first, second = self._executor_schedule
+        first_end = second_end = 0
+
+        for task in tasks:
+            first_item = ScheduleItem(task, first_end, task.stage_duration(0))
+            first.append(first_item)
+            first_end = first_item.end
+
+            second_start = max(first_end, second_end)
+            if second_start > second_end:
+                second.append(ScheduleItem(None, second_end, second_start - second_end))
+            second_item = ScheduleItem(task, second_start, task.stage_duration(1))
+            second.append(second_item)
+            second_end = second_item.end
+
+        if second_end > first_end:
+            first.append(ScheduleItem(None, first_end, second_end - first_end))
 
     @staticmethod
     def __sort_tasks(tasks: list[StagedTask]) -> list[StagedTask]:
         """Возвращает отсортированный список задач для применения
         алгоритма Джонсона."""
-        pass
+        early = []
+        late = []
+        for task in tasks:
+            first, second = task.stage_durations
+            if first <= second:
+                early.append(task)
+            else:
+                late.append(task)
+
+        early.sort(key=lambda task: task.stage_duration(0))
+        late.sort(key=lambda task: task.stage_duration(1), reverse=True)
+        return early + late
 
     @staticmethod
     def __validate_params(tasks: list[StagedTask]) -> None:
