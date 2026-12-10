@@ -144,6 +144,161 @@ class TestConveyorSchedule(unittest.TestCase):
         self.assertEqual(stage1_schedule, schedule.get_schedule_for_executor(0))
         self.assertEqual(stage2_schedule, schedule.get_schedule_for_executor(1))
 
+    def test_johnson_task_order(self):
+        """Проверяет порядок Джонсона для обеих групп и задач с равными этапами."""
+        cases = [
+            ("early", {"a": [4, 5], "b": [1, 9], "c": [3, 7]}, ["b", "c", "a"]),
+            ("late", {"a": [8, 2], "b": [7, 4], "c": [6, 3]}, ["b", "c", "a"]),
+            (
+                "mixed",
+                {"a": [7, 2], "b": [3, 6], "c": [8, 4], "d": [1, 5]},
+                ["d", "b", "c", "a"],
+            ),
+            (
+                "equal_stages",
+                {"a": [3, 3], "b": [5, 4], "c": [1, 6]},
+                ["c", "a", "b"],
+            ),
+        ]
+        for name, durations, expected_order in cases:
+            with self.subTest(case=name):
+                tasks = [
+                    StagedTask(task_name, stages)
+                    for task_name, stages in durations.items()
+                ]
+                original_tasks = tuple(tasks)
+                schedule = ConveyorSchedule(tasks)
+
+                for executor_idx in range(2):
+                    with self.subTest(executor_idx=executor_idx):
+                        actual_order = [
+                            item.task_name
+                            for item in schedule.get_schedule_for_executor(executor_idx)
+                            if not item.is_downtime
+                        ]
+                        self.assertEqual(expected_order, actual_order)
+                self.assertEqual(original_tasks, tuple(tasks))
+                self.assertEqual(original_tasks, schedule.tasks)
+
+    def test_no_intermediate_downtime(self):
+        """Проверяет непрерывную работу второго исполнителя после начала работ."""
+        task_a = StagedTask("a", [1, 5])
+        task_b = StagedTask("b", [2, 4])
+        task_c = StagedTask("c", [3, 2])
+        schedule = ConveyorSchedule([task_c, task_a, task_b])
+        stage1_schedule = (
+            ScheduleItem(task_a, 0, 1),
+            ScheduleItem(task_b, 1, 2),
+            ScheduleItem(task_c, 3, 3),
+            ScheduleItem(None, 6, 6),
+        )
+        stage2_schedule = (
+            ScheduleItem(None, 0, 1),
+            ScheduleItem(task_a, 1, 5),
+            ScheduleItem(task_b, 6, 4),
+            ScheduleItem(task_c, 10, 2),
+        )
+        self.assertEqual(stage1_schedule, schedule.get_schedule_for_executor(0))
+        self.assertEqual(stage2_schedule, schedule.get_schedule_for_executor(1))
+        self.assertEqual(12, schedule.duration)
+
+    def test_multiple_intermediate_downtimes(self):
+        """Проверяет несколько простоев при ожидании завершения первого этапа."""
+        task_a = StagedTask("a", [2, 3])
+        task_b = StagedTask("b", [7, 2])
+        task_c = StagedTask("c", [9, 1])
+        schedule = ConveyorSchedule([task_c, task_b, task_a])
+        stage1_schedule = (
+            ScheduleItem(task_a, 0, 2),
+            ScheduleItem(task_b, 2, 7),
+            ScheduleItem(task_c, 9, 9),
+            ScheduleItem(None, 18, 1),
+        )
+        stage2_schedule = (
+            ScheduleItem(None, 0, 2),
+            ScheduleItem(task_a, 2, 3),
+            ScheduleItem(None, 5, 4),
+            ScheduleItem(task_b, 9, 2),
+            ScheduleItem(None, 11, 7),
+            ScheduleItem(task_c, 18, 1),
+        )
+        self.assertEqual(stage1_schedule, schedule.get_schedule_for_executor(0))
+        self.assertEqual(stage2_schedule, schedule.get_schedule_for_executor(1))
+        self.assertEqual(19, schedule.duration)
+
+    def test_no_downtime_when_stages_meet(self):
+        """Проверяет отсутствие простоя при совпадении границ соседних этапов."""
+        task_a = StagedTask("a", [2, 3])
+        task_b = StagedTask("b", [3, 1])
+        task_c = StagedTask("c", [1, 2])
+        schedule = ConveyorSchedule([task_b, task_a, task_c])
+        stage2_schedule = (
+            ScheduleItem(None, 0, 1),
+            ScheduleItem(task_c, 1, 2),
+            ScheduleItem(task_a, 3, 3),
+            ScheduleItem(task_b, 6, 1),
+        )
+        self.assertEqual(stage2_schedule, schedule.get_schedule_for_executor(1))
+        self.assertEqual(7, schedule.duration)
+
+    def test_schedule_duration(self):
+        """Проверяет общую длительность с учётом всех простоев исполнителей."""
+        cases = [
+            ("single_early", {"a": [2, 7]}, 9),
+            ("single_late", {"a": [7, 2]}, 9),
+            ("equal_stages", {"a": [2, 2], "b": [2, 2], "c": [2, 2]}, 8),
+            ("slow_first", {"a": [2, 3], "b": [7, 2], "c": [9, 1]}, 19),
+            ("slow_second", {"a": [1, 5], "b": [2, 4], "c": [3, 2]}, 12),
+            ("mixed", {"a": [7, 2], "b": [3, 6], "c": [8, 4], "d": [1, 5]}, 21),
+        ]
+        for name, durations, expected_duration in cases:
+            with self.subTest(case=name):
+                tasks = [
+                    StagedTask(task_name, stages)
+                    for task_name, stages in durations.items()
+                ]
+                schedule = ConveyorSchedule(tasks)
+                self.assertEqual(expected_duration, schedule.duration)
+
+                for executor_idx in range(2):
+                    with self.subTest(executor_idx=executor_idx):
+                        row = schedule.get_schedule_for_executor(executor_idx)
+                        self.assertEqual(0, row[0].start)
+                        self.assertEqual(expected_duration, row[-1].end)
+                        for previous, current in zip(row, row[1:]):
+                            self.assertEqual(previous.end, current.start)
+
+    def test_fractional_stage_durations(self):
+        """Проверяет интервалы и простои для дробных длительностей этапов."""
+        task_a = StagedTask("a", [0.1, 0.2])
+        task_b = StagedTask("b", [0.4, 0.1])
+        schedule = ConveyorSchedule([task_b, task_a])
+        expected_rows = (
+            (
+                ScheduleItem(task_a, 0, 0.1),
+                ScheduleItem(task_b, 0.1, 0.4),
+                ScheduleItem(None, 0.5, 0.1),
+            ),
+            (
+                ScheduleItem(None, 0, 0.1),
+                ScheduleItem(task_a, 0.1, 0.2),
+                ScheduleItem(None, 0.3, 0.2),
+                ScheduleItem(task_b, 0.5, 0.1),
+            ),
+        )
+        for executor_idx, expected_row in enumerate(expected_rows):
+            with self.subTest(executor_idx=executor_idx):
+                actual_row = schedule.get_schedule_for_executor(executor_idx)
+                self.assertEqual(len(expected_row), len(actual_row))
+                for expected, actual in zip(expected_row, actual_row):
+                    self.assertEqual(expected.task_name, actual.task_name)
+                    self.assertEqual(expected.is_downtime, actual.is_downtime)
+                    self.assertAlmostEqual(expected.start, actual.start)
+                    self.assertAlmostEqual(expected.duration, actual.duration)
+                    self.assertAlmostEqual(expected.end, actual.end)
+                self.assertAlmostEqual(0.6, actual_row[-1].end)
+        self.assertAlmostEqual(0.6, schedule.duration)
+
 
 class TestTask(unittest.TestCase):
     name = "a"
