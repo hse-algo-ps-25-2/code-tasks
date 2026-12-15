@@ -105,7 +105,7 @@ class Heap:
         try:
             if items:
                 for item in items[1:]:
-                    self._has_higher_priority(item, items[0])
+                    item < items[0]
         except TypeError as error:
             raise TypeError(ErrorMessages.INCOMPARABLE_ITEMS) from error
 

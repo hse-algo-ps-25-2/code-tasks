@@ -13,7 +13,9 @@ def heap_sort(items: list) -> list:
     :raises TypeError: `items` не список либо элементы несравнимы
     :return: новый отсортированный список
     """
-    pass
+    heap = Heap()
+    heap.heapify(items)
+    return [heap.pop() for _ in range(len(heap))]
 
 
 def main():
