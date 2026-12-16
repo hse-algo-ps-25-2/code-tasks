@@ -584,6 +584,91 @@ class TestScheduleItem(unittest.TestCase):
         str_item = SCHEDULE_ITEM_DOWNTIME_STR_TEMPL.format(start, start + duration)
         self.assertEqual(str_item, str(item))
 
+        def test_invalid_stage_count(self):
+        """Проверяет выброс исключения, если у задачи не два этапа."""
+        cases = [
+            ([StagedTask("a", [1])], 0),
+            ([StagedTask("a", [1, 2]), StagedTask("b", [1, 2, 3])], 1),
+        ]
+        for tasks, invalid_idx in cases:
+            with self.subTest(invalid_idx=invalid_idx):
+                with self.assertRaises(ScheduleArgumentError) as error:
+                    ConveyorSchedule(tasks)
+                self.assertEqual(
+                    ErrorTemplates.INVALID_STAGE_CNT.format(invalid_idx),
+                    str(error.exception),
+                )
+
+    def test_johnson_order_with_ties(self):
+        """Проверяет порядок работ при совпадении длительностей этапов в группах Джонсона."""
+        tasks = [
+            StagedTask("a", [5, 2]),
+            StagedTask("b", [2, 6]),
+            StagedTask("c", [4, 2]),
+            StagedTask("d", [2, 4]),
+            StagedTask("e", [3, 3]),
+            StagedTask("f", [3, 5]),
+        ]
+        schedule = ConveyorSchedule(tasks)
+        expected_order = ["b", "d", "e", "f", "a", "c"]
+        for executor_idx in range(schedule.executor_count):
+            with self.subTest(executor_idx=executor_idx):
+                actual_order = [
+                    item.task_name
+                    for item in schedule.get_schedule_for_executor(executor_idx)
+                    if not item.is_downtime
+                ]
+                self.assertEqual(expected_order, actual_order)
+
+    def test_downtime_totals_and_boundaries(self):
+        """Проверяет суммарные простои исполнителей, начальный и конечный простои."""
+        tasks = [
+            StagedTask("a", [6, 2]),
+            StagedTask("b", [2, 5]),
+            StagedTask("c", [4, 1]),
+            StagedTask("d", [3, 4]),
+        ]
+        schedule = ConveyorSchedule(tasks)
+        first_row = schedule.get_schedule_for_executor(0)
+        second_row = schedule.get_schedule_for_executor(1)
+
+        self.assertTrue(first_row[-1].is_downtime)
+        self.assertEqual(1, first_row[-1].duration)
+        self.assertTrue(second_row[0].is_downtime)
+        self.assertEqual(2, second_row[0].duration)
+
+        for executor_idx in range(schedule.executor_count):
+            with self.subTest(executor_idx=executor_idx):
+                row = schedule.get_schedule_for_executor(executor_idx)
+                work_time = sum(item.duration for item in row if not item.is_downtime)
+                downtime = sum(item.duration for item in row if item.is_downtime)
+                stage_sum = sum(task.stage_duration(executor_idx) for task in tasks)
+                self.assertEqual(stage_sum, work_time)
+                self.assertEqual(schedule.duration - stage_sum, downtime)
+
+    def test_duration_invariant_to_input_order(self):
+        """Проверяет независимость общей длительности от исходного порядка задач."""
+        base_tasks = [
+            StagedTask("a", [7, 2]),
+            StagedTask("b", [3, 6]),
+            StagedTask("c", [8, 4]),
+            StagedTask("d", [1, 5]),
+            StagedTask("e", [4, 9]),
+        ]
+        permutations = [
+            base_tasks,
+            list(reversed(base_tasks)),
+            [base_tasks[2], base_tasks[0], base_tasks[4], base_tasks[1], base_tasks[3]],
+            [base_tasks[3], base_tasks[4], base_tasks[1], base_tasks[2], base_tasks[0]],
+        ]
+        expected_duration = ConveyorSchedule(base_tasks).duration
+        self.assertEqual(25, expected_duration)
+        for idx, perm in enumerate(permutations):
+            with self.subTest(permutation=idx):
+                schedule = ConveyorSchedule(perm)
+                self.assertEqual(2, schedule.executor_count)
+                self.assertEqual(expected_duration, schedule.duration)
+
 
 if __name__ == "__main__":
     unittest.main()
